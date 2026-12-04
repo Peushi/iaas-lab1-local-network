@@ -1,0 +1,14 @@
+# gw — router. Install as /etc/netplan/50-lab.yaml (chmod 600)
+# enp0s3 = NAT (Internet) | enp0s8 = host-only (admin) | enp0s9 = lab-dmz | enp0s10 = lab-back
+# Only enp0s3 has a default route (given by DHCP): never add a second default route.
+network:
+  version: 2
+  ethernets:
+    enp0s3:
+      dhcp4: true
+    enp0s8:
+      addresses: [192.168.56.10/24]
+    enp0s9:
+      addresses: [10.10.1.1/24]
+    enp0s10:
+      addresses: [10.10.2.1/24]

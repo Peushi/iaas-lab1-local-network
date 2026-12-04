@@ -1,0 +1,19 @@
+# Append to ~/.ssh/config on your laptop:   cat ssh_config.example >> ~/.ssh/config
+# Only gw accepts SSH from the host; web and db are reached THROUGH gw (ProxyJump).
+# The private key stays on the laptop. Never copy it to gw.
+Host lab-gw
+    HostName 192.168.56.10
+    User ubuntu
+    IdentityFile ~/.ssh/id_ed25519
+
+Host lab-web
+    HostName 10.10.1.10
+    User ubuntu
+    IdentityFile ~/.ssh/id_ed25519
+    ProxyJump lab-gw
+
+Host lab-db
+    HostName 10.10.2.10
+    User ubuntu
+    IdentityFile ~/.ssh/id_ed25519
+    ProxyJump lab-gw

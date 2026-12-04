@@ -1,0 +1,115 @@
+== breakfix.sh - 2026-12-04 11:32:07 ==
+
+==================== Fault 1: wrong default gateway on web ====================
+--- before
+default via 10.10.1.1 dev enp0s3 proto static
+--- BREAK: default via 10.10.1.99 (wrong gateway)
+[sudo] password for ubuntu:
+default via 10.10.1.99 dev enp0s3
+--- symptom: web cannot reach the Internet
+curl: (28) Resolving timed out after 5002 milliseconds
+000
+FAIL: no Internet
+--- diagnosis: the gateway in the route does not answer, gw (10.10.1.1) does
+10.10.1.99 does NOT answer (no such host)
+10.10.1.1 (gw) answers
+--- FIX: default via 10.10.1.1 (as in /etc/netplan/50-lab.yaml)
+default via 10.10.1.1 dev enp0s3
+after fix: HTTP 200
+Connection to 10.10.1.10 closed.
+
+==================== Fault 2: forward rule web -> db 5432 missing on gw ====================
+
+--- test before: web -> db:5432
+Connection to 10.10.2.10 5432 port [tcp/postgresql] succeeded!
+[sudo] password for ubuntu:
+--- BREAK: delete forward rule handle 16
+table inet filter {
+        chain forward {
+                type filter hook forward priority filter; policy drop;
+                ct state invalid drop
+                ct state established,related accept comment "return traffic (conntrack)"
+                ct status dnat accept comment "flows published by the DNAT rule"
+                iifname { "enp0s9", "enp0s10" } oifname "enp0s3" accept comment "outbound Internet"
+                counter packets 10 bytes 568 comment "dropped by policy"
+        }
+}
+Connection to 192.168.56.10 closed.
+
+--- symptom: web -> db:5432
+nc: connect to 10.10.2.10 port 5432 (tcp) timed out: Operation now in progress
+--- diagnosis: no rule allows 5432 any more, and the policy-drop counter grows
+[sudo] password for ubuntu:
+rules mentioning 5432: 0
+                counter packets 13 bytes 748 comment "dropped by policy"
+--- FIX: reload the reference ruleset
+                iifname "enp0s9" oifname "enp0s10" ip saddr 10.10.1.10 ip daddr 10.10.2.10 tcp dport 5432 accept comment "web -> db PostgreSQL only"
+Connection to 192.168.56.10 closed.
+
+--- after fix: web -> db:5432
+Connection to 10.10.2.10 5432 port [tcp/postgresql] succeeded!
+
+==================== Fault 3: UFW rule on db with a wrong source ====================
+--- BREAK: 5432 allowed from 10.10.1.11 instead of 10.10.1.10
+[sudo] password for ubuntu:
+Rule deleted
+Rule added
+Status: active
+
+     To                         Action      From
+     --                         ------      ----
+[ 1] 22/tcp                     ALLOW IN    10.10.2.1                  # SSH via bastion gw
+[ 2] 5432/tcp                   ALLOW IN    10.10.1.11                 # BROKEN wrong source
+
+Connection to 10.10.2.10 closed.
+
+--- symptom: web -> db:5432
+nc: connect to 10.10.2.10 port 5432 (tcp) timed out: Operation now in progress
+--- diagnosis: the source in the rule is not the address of web; UFW logs the block
+[sudo] password for ubuntu:
+Status: active
+
+     To                         Action      From
+     --                         ------      ----
+[ 1] 22/tcp                     ALLOW IN    10.10.2.1                  # SSH via bastion gw
+[ 2] 5432/tcp                   ALLOW IN    10.10.1.11                 # BROKEN wrong source
+
+Dec 04 11:33:01 db kernel: [UFW BLOCK] IN=enp0s3 OUT= MAC=08:00:27:e6:2e:a7:08:00:27:90:8b:96:08:00 SRC=10.10.1.10 DST=10.10.2.10 LEN=60 TOS=0x00 PREC=0x00 TTL=63 ID=63216 DF PROTO=TCP SPT=48282 DPT=5432 WINDOW=64240 RES=0x00 SYN URGP=0
+Dec 04 11:33:02 db kernel: [UFW BLOCK] IN=enp0s3 OUT= MAC=08:00:27:e6:2e:a7:08:00:27:90:8b:96:08:00 SRC=10.10.1.10 DST=10.10.2.10 LEN=60 TOS=0x00 PREC=0x00 TTL=63 ID=63217 DF PROTO=TCP SPT=48282 DPT=5432 WINDOW=64240 RES=0x00 SYN URGP=0
+--- FIX: rule from 10.10.1.10 only
+Rule deleted
+Rule added
+Status: active
+
+     To                         Action      From
+     --                         ------      ----
+[ 1] 22/tcp                     ALLOW IN    10.10.2.1                  # SSH via bastion gw
+[ 2] 5432/tcp                   ALLOW IN    10.10.1.10                 # PostgreSQL from web only
+
+Connection to 10.10.2.10 closed.
+
+--- after fix: web -> db:5432
+Connection to 10.10.2.10 5432 port [tcp/postgresql] succeeded!
+
+==================== Final check ====================
+Run: bash verify.sh  (everything must pass again)
+PS C:\Users\Pueshi\Downloads\iaas-labs-local-lab1 (1)\iaas-labs-local\lab1-local-network> & "C:\Program Files\Git\bin\bash.exe" verify.sh
+== verify.sh — 2026-12-04 11:33:20 ==
+
+Precondition
+  [PASS] ssh lab-gw works (key + host-only)
+
+Flows that must WORK
+  [PASS] ALLOWED  A1 host -> web:80 through gw (DNAT)
+  [PASS] ALLOWED  A2 host -> web SSH through the bastion
+  [PASS] ALLOWED  A3 web -> db:5432 (PostgreSQL)
+  [PASS] ALLOWED  A4 db -> Internet through gw (NAT)
+
+Flows that must FAIL (timeout expected)
+  [PASS] BLOCKED  B1 host -> db:22 directly (no route) — timed out (dropped by a firewall)
+  [PASS] BLOCKED  B2 web -> db:22 (SSH only from the bastion) — timed out (dropped by a firewall)
+  [PASS] BLOCKED  B3 gw -> db:5432 (only web may connect) — timed out (dropped by a firewall)
+  [PASS] BLOCKED  B4 db -> web:80 (back -> dmz is not allowed) — timed out (dropped by a firewall)
+
+Result: 9 passed, 0 failed, 0 warning(s)
+PS C:\Users\Pueshi\Downloads\iaas-labs-local-lab1 (1)\iaas-labs-local\lab1-local-network>

@@ -1,0 +1,18 @@
+# web — DMZ server. Install as /etc/netplan/50-lab.yaml (chmod 600)
+# enp0s3 = internal network lab-dmz | enp0s8 = TEMPORARY host-only (removed in part d)
+network:
+  version: 2
+  ethernets:
+    enp0s3:
+      addresses: [10.10.1.10/24]
+      routes:
+        - to: default
+          via: 10.10.1.1
+      nameservers:
+        addresses: [1.1.1.1, 9.9.9.9]
+    enp0s8:
+      dhcp4: true
+      optional: true
+      dhcp4-overrides:
+        use-routes: false
+        use-dns: false
